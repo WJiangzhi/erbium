@@ -5,7 +5,7 @@ package io.github.zct_studio.erbium.client;
 
 import io.github.zct_studio.erbium.api.KeyContext;
 import io.github.zct_studio.erbium.compats.emi.EmiKeys;
-import io.github.zct_studio.erbium.compats.muonium.MuoniumTitle;
+import io.github.zct_studio.erbium.compats.muonium.MuoniumSearch;
 import io.github.zct_studio.erbium.compats.jei.JeiKeys;
 import io.github.zct_studio.erbium.compats.kuma.KumaKeys;
 import io.github.zct_studio.erbium.compats.malilib.MaLiLibKeys;
@@ -414,32 +414,6 @@ public final class ClientErbium {
             managerDispatcher.press(key, physicalKeys, held, null, () -> {}, List.of(binding), now);
             return true;
         }
-        if (canOpenMuonium(active) && MuoniumTitle.available()) {
-            List<InputDispatcher.Binding> musicBindings = new ArrayList<>();
-            for (KeyMapping mapping : KeyMappingMixin.erbium$all().values()) {
-                String name = mapping.getName();
-                if (!name.startsWith("key.muonium.")) continue;
-                if (minecraft.player == null && (name.endsWith(".ambient_now") || name.endsWith(".speaker_place"))) continue;
-                String ref = "minecraft:" + name;
-                Shortcut nativeBinding = AmecsKeys.display(mapping, mappingShortcut(mapping, false), false);
-                Shortcut binding = liveShortcut(ref, nativeBinding);
-                if (binding == null || !binding.matches(key, physicalKeys, held)) continue;
-                if (name.endsWith(".quick_search") && binding.equals(mappingShortcut(mapping, true))
-                    && !held.contains(Modifier.CTRL)) continue;
-                musicBindings.add(new InputDispatcher.Binding(ref, binding, liveGesture(ref), () -> {
-                    if (currentScreen() != active || !canOpenMuonium(active)) return;
-                    MuoniumTitle.activate(name, minecraft.player != null);
-                    if (MuoniumTitle.owns(currentScreen())) {
-                        muoniumParent = active;
-                        muoniumLevel = minecraft.level;
-                    }
-                }, () -> {}));
-            }
-            if (!musicBindings.isEmpty() && dispatcher.press(key, physicalKeys, held, null, () -> {}, musicBindings, now)) {
-                consumedKeys.add(key);
-                return true;
-            }
-        }
         if (active instanceof ErbiumScreen) return false;
         List<InputDispatcher.Binding> bindings = bindings(key, held, gameplay, active);
         if (!bindings.isEmpty() && dispatcher.press(key, physicalKeys, held, null, () -> {}, bindings, now)) {
@@ -456,12 +430,6 @@ public final class ClientErbium {
             return true;
         }
         return false;
-    }
-
-    private static boolean canOpenMuonium(Screen screen) {
-        return screen != null && !(screen instanceof ErbiumScreen) && !MuoniumTitle.owns(screen)
-            && !(screen instanceof net.minecraft.client.gui.screens.ChatScreen)
-            && !(screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.canConsumeInput());
     }
 
     private boolean shouldConsumeKeyPress(boolean gameplay, String key, Set<Modifier> held, List<InputDispatcher.Binding> bindings) {
@@ -909,6 +877,8 @@ public final class ClientErbium {
             if (state != null) {
                 press = state::press;
                 release = state::release;
+            } else if (MuoniumSearch.isSearch(mapping)) {
+                press = MuoniumSearch::toggle;
             } else if (isGlobalKey(mapping)) {
                 press = () -> triggerGlobal(mapping);
                 release = () -> {};
@@ -1083,19 +1053,8 @@ public final class ClientErbium {
         }
     }
 
-    private Screen muoniumParent;
-    private Object muoniumLevel;
-
     public void tick() {
         if (minecraft.options != null) initializeThirdParty();
-        if (muoniumParent != null && !MuoniumTitle.owns(currentScreen())) {
-            Screen parent = muoniumParent;
-            muoniumParent = null;
-            boolean sameLevel = muoniumLevel == minecraft.level;
-            muoniumLevel = null;
-            if (sameLevel && (currentScreen() == null || currentScreen() instanceof TitleScreen)
-                && currentScreen() != parent) screen(parent);
-        }
         var listener = minecraft.getConnection();
         if (listener == null) {
             advertiseChannel(null);
@@ -1146,6 +1105,7 @@ public final class ClientErbium {
     }
 
     public boolean isCustomVanilla(KeyMapping mapping) {
+        if (MuoniumSearch.isSearch(mapping)) return true;
         String id = "minecraft:" + mapping.getName();
         if (KumaKeys.isManaged(mapping)) return liveGesture(id) != Gesture.SINGLE;
         return config.liveValues().overrides().containsKey(id) || liveGesture(id) != Gesture.SINGLE;
